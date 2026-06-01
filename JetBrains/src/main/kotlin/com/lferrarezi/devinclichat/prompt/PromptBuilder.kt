@@ -5,6 +5,7 @@ import com.lferrarezi.devinclichat.model.ModelManager
 import com.lferrarezi.devinclichat.model.SkillScanner
 import com.lferrarezi.devinclichat.settings.DevinSettings
 import java.io.File
+import java.io.FileInputStream
 
 data class FullPromptResult(val displayText: String, val fullText: String)
 
@@ -101,9 +102,8 @@ object PromptBuilder {
             try {
                 val file = File(entry.filePath)
                 if (!file.exists()) return@mapNotNull null
-                val bytes = file.readBytes()
-                val truncated = bytes.size > maxBytes
-                val content = bytes.take(maxBytes.toInt()).toByteArray().toString(Charsets.UTF_8)
+                val truncated = file.length() > maxBytes
+                val content = readTextPrefix(file, maxBytes)
                 buildString {
                     appendLine("### ${if (entry.kind == "agent") "Agente" else "Skill"}: ${entry.id}")
                     appendLine("Arquivo: ${entry.filePath}")
@@ -149,6 +149,16 @@ object PromptBuilder {
                 is AttachmentItem.SelectionItem ->
                     "Contexto do editor: ${item.label}\n```${item.language}\n${item.content}\n```"
             }
+        }
+    }
+
+    private fun readTextPrefix(file: File, limit: Long): String {
+        val max = limit.coerceAtLeast(0).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        if (max == 0) return ""
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(max)
+            val read = input.read(buffer)
+            return if (read <= 0) "" else buffer.copyOf(read).toString(Charsets.UTF_8)
         }
     }
 }

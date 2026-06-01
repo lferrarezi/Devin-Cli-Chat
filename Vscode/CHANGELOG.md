@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.11.2
+
+- Trava a publicacao Open VSX para usar o `ovsx` instalado pelo lockfile, evitando `npx --yes` dinamico no workflow.
+- Ignora configuracoes sensiveis vindas de workspace nao confiavel no VS Code, incluindo caminho do Devin CLI, argumentos padrao, Bypass e Git Bash.
+- Redige o prompt completo persistido no historico por padrao; o armazenamento completo agora exige opt-in explicito.
+- Endurece anexos no plugin JetBrains para evitar symlinks, traversal por pasta e leituras completas antes da truncagem.
+- Bloqueia envio de prompts com conteudo pelo modo terminal JetBrains, mantendo execucao com prompt no modo integrado.
+- Evita que `Enviar Selecao` no JetBrains envie o arquivo inteiro quando nao ha selecao ativa.
+
 ## 1.11.1
 
 - Adiciona publicacao automatica tambem no Open VSX Registry usando `OVSIX_PAT`, mantendo o mesmo VSIX publicado no Marketplace do VS Code.

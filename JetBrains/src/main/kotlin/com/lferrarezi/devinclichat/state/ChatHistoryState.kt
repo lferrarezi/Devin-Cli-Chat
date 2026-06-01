@@ -6,6 +6,7 @@ import com.intellij.openapi.components.State
 import com.intellij.openapi.components.Storage
 import com.intellij.openapi.components.StoragePathMacros
 import com.intellij.openapi.project.Project
+import com.lferrarezi.devinclichat.settings.DevinSettings
 
 @State(name = "DevinCliChatHistory", storages = [Storage(StoragePathMacros.WORKSPACE_FILE)])
 @Service(Service.Level.PROJECT)
@@ -58,7 +59,8 @@ class ChatHistoryState : PersistentStateComponent<ChatHistoryState.State> {
 
     fun addMessage(role: String, text: String, fullText: String = text) {
         val session = currentSession()
-        session.messages.add(Message(role = role, text = text, fullText = fullText, ts = System.currentTimeMillis()))
+        val storedFullText = if (DevinSettings.getInstance().state.armazenarHistoricoCompleto) fullText else ""
+        session.messages.add(Message(role = role, text = text, fullText = storedFullText, ts = System.currentTimeMillis()))
         session.updatedAt = System.currentTimeMillis()
         if (session.title == "Nova conversa" && role == "user") {
             session.title = text.take(48).replace('\n', ' ')

@@ -91,11 +91,22 @@ object DevinRunner {
             projectBasePath = project.basePath,
             projectName = project.name
         )
+        if (result.fullText.isNotBlank()) {
+            com.intellij.notification.Notifications.Bus.notify(
+                com.intellij.notification.Notification(
+                    "Devin Cli Chat",
+                    "Devin CLI - modo terminal",
+                    "Por seguranca, prompts com conteudo sao executados apenas no modo integrado. Abra uma sessao vazia no terminal ou use o envio integrado.",
+                    com.intellij.notification.NotificationType.WARNING
+                ),
+                project
+            )
+            return
+        }
         val baseArgs = PromptBuilder.baseArgs(s.caminhoDevin)
         val fullCmd = buildString {
             append(shellQuote(s.caminhoDevin))
             if (baseArgs.isNotEmpty()) append(" ${baseArgs.joinToString(" ") { shellQuote(it) }}")
-            if (result.fullText.isNotBlank()) append(" -p -- ${shellQuote(result.fullText)}")
         }
         openSystemTerminal(project, fullCmd)
     }
@@ -137,8 +148,8 @@ object DevinRunner {
                 com.intellij.notification.Notifications.Bus.notify(
                     com.intellij.notification.Notification(
                         "Devin Cli Chat",
-                        "Devin CLI – modo terminal",
-                        "<pre>${command.replace("<", "&lt;")}</pre>",
+                        "Devin CLI - modo terminal",
+                        "<pre>${htmlEscape(command)}</pre>",
                         com.intellij.notification.NotificationType.INFORMATION
                     ),
                     project
@@ -191,4 +202,10 @@ object DevinRunner {
     fun isWindows(): Boolean = System.getProperty("os.name").startsWith("Win", ignoreCase = true)
 
     private fun shellQuote(s: String): String = "'${s.replace("'", "'\\''")}'"
+
+    private fun htmlEscape(s: String): String =
+        s.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
 }

@@ -16,6 +16,7 @@ object AgentScanner {
 
     private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<MarkdownEntry>>>()
     private const val CACHE_TTL_MS = 10_000L
+    private const val FRONTMATTER_SCAN_BYTES = 65_536
 
     fun invalidateCache() { cache.clear() }
 
@@ -62,7 +63,9 @@ object AgentScanner {
             if (!file.name.endsWith(".md", ignoreCase = true)) return
             val path = file.canonicalPath
             if (!seen.add(path)) return
-            val content = try { file.readText(Charsets.UTF_8) } catch (_: Exception) { return }
+            val content = try {
+                file.inputStream().use { it.readNBytes(FRONTMATTER_SCAN_BYTES).toString(Charsets.UTF_8) }
+            } catch (_: Exception) { return }
             val base = file.nameWithoutExtension
             val parent = file.parentFile?.name ?: ""
             var id = fallbackId ?: if (base.uppercase() == "AGENT" || base.uppercase() == "SKILL") parent else base

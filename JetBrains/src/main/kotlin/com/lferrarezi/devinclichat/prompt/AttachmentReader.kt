@@ -2,6 +2,8 @@ package com.lferrarezi.devinclichat.prompt
 
 import com.lferrarezi.devinclichat.settings.DevinSettings
 import java.io.File
+import java.io.FileInputStream
+import java.nio.file.Files
 
 object AttachmentReader {
 
@@ -19,6 +21,7 @@ object AttachmentReader {
             val relativePath = relativePath(file.path, projectBasePath)
             val language = languageFromExt(ext)
             val size = file.length()
+            if (Files.isSymbolicLink(file.toPath())) return null
             if (isBinary) {
                 return AttachmentItem.FileItem(
                     id = nextId(), label = file.name, filePath = file.path,
@@ -26,9 +29,8 @@ object AttachmentReader {
                     content = "", size = size, truncated = false, binary = true
                 )
             }
-            val bytes = file.readBytes()
-            val truncated = bytes.size > limit
-            val content = bytes.take(limit.toInt()).toByteArray().toString(Charsets.UTF_8)
+            val truncated = size > limit
+            val content = readTextPrefix(file, limit)
             AttachmentItem.FileItem(
                 id = nextId(), label = file.name, filePath = file.path,
                 relativePath = relativePath, language = language,
@@ -46,11 +48,21 @@ object AttachmentReader {
         return try {
             val limit = DevinSettings.getInstance().state.limiteBytesAnexo
             val maxFiles = DevinSettings.getInstance().state.maxFilesPerFolder
+            val rootCanonical = folder.canonicalFile
             val files = folder.walkTopDown()
-                .onEnter { dir -> dir.name !in SKIP_DIRS && !dir.name.startsWith('.') || dir == folder }
+                .onEnter { dir ->
+                    if (dir != folder && Files.isSymbolicLink(dir.toPath())) {
+                        false
+                    } else {
+                        dir == folder || (dir.name !in SKIP_DIRS && !dir.name.startsWith('.'))
+                    }
+                }
                 .filter { it.isFile }
                 .take(maxFiles)
                 .mapNotNull { f ->
+                    if (Files.isSymbolicLink(f.toPath())) return@mapNotNull null
+                    val canonical = try { f.canonicalFile } catch (_: Exception) { return@mapNotNull null }
+                    if (!isInside(rootCanonical, canonical)) return@mapNotNull null
                     val ext = f.extension.lowercase()
                     val isBinary = ext in BINARY_EXTENSIONS
                     val rel = relativePath(f.path, folder.path)
@@ -59,8 +71,7 @@ object AttachmentReader {
                     if (isBinary) {
                         AttachmentItem.FolderItem.FolderFile(f.path, rel, lang, "", size, true)
                     } else {
-                        val bytes = try { f.readBytes() } catch (_: Exception) { return@mapNotNull null }
-                        val content = bytes.take(limit.toInt()).toByteArray().toString(Charsets.UTF_8)
+                        val content = try { readTextPrefix(f, limit) } catch (_: Exception) { return@mapNotNull null }
                         AttachmentItem.FolderItem.FolderFile(f.path, rel, lang, content, size, false)
                     }
                 }
@@ -110,4 +121,20 @@ object AttachmentReader {
 
     private val counter = java.util.concurrent.atomic.AtomicLong(0)
     private fun nextId(): String = "${System.currentTimeMillis().toString(36)}-${counter.getAndIncrement()}"
+
+    private fun readTextPrefix(file: File, limit: Long): String {
+        val max = limit.coerceAtLeast(0).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        if (max == 0) return ""
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(max)
+            val read = input.read(buffer)
+            return if (read <= 0) "" else buffer.copyOf(read).toString(Charsets.UTF_8)
+        }
+    }
+
+    private fun isInside(parent: File, child: File): Boolean {
+        val parentPath = parent.toPath().normalize()
+        val childPath = child.toPath().normalize()
+        return childPath == parentPath || childPath.startsWith(parentPath)
+    }
 }

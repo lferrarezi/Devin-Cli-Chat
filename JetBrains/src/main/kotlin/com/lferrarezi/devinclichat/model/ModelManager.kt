@@ -9,6 +9,7 @@ object ModelManager {
 
     @Volatile private var modelsAt: Long = 0
     @Volatile private var modelsValues: List<String>? = null
+    private const val MAX_MODEL_CACHE_BYTES = 5_242_880
 
     fun isSafeModelId(value: String): Boolean =
         Regex("^[a-zA-Z0-9][a-zA-Z0-9._-]{1,80}$").matches(value.trim())
@@ -69,7 +70,8 @@ object ModelManager {
         for (file in cacheModelFiles()) {
             try {
                 if (!file.exists() || !file.isFile) continue
-                val text = file.readBytes().toString(Charsets.UTF_8)
+                if (file.length() > MAX_MODEL_CACHE_BYTES) continue
+                val text = file.inputStream().use { it.readNBytes(MAX_MODEL_CACHE_BYTES).toString(Charsets.UTF_8) }
                 val matches = Regex("[a-zA-Z0-9][a-zA-Z0-9._-]{1,79}").findAll(text)
                 matches.forEach { if (looksLikeModel(it.value)) out.add(it.value) }
             } catch (_: Exception) {}

@@ -58,6 +58,14 @@ function isSafeEffortId(value) {
 }
 
 function cfg() { return vscode.workspace.getConfiguration(EXT); }
+const SENSITIVE_CONFIG_KEYS = new Set([
+  'caminhoDevin',
+  'argumentosPadrao',
+  'usarBypass',
+  'argumentoBypass',
+  'valorBypass',
+  'gitBashPath'
+]);
 function uiLanguage() {
   const raw = String(vscode.env && vscode.env.language || 'en').toLowerCase();
   return raw.startsWith('pt') ? 'pt' : 'en';
@@ -314,8 +322,23 @@ function selectedTools() {
   const list = cfg().get('toolsSelecionadas') || [];
   return Array.isArray(list) ? list.map(String).filter(Boolean) : [];
 }
-function bypassEnabled() { return !!cfg().get('usarBypass', false); }
-function devinPath() { return String(cfg().get('caminhoDevin') || 'devin'); }
+function trustedConfigValue(key, fallback) {
+  const config = cfg();
+  const inspected = config.inspect ? config.inspect(key) : undefined;
+  const hasWorkspaceValue = inspected && (
+    inspected.workspaceValue !== undefined ||
+    inspected.workspaceFolderValue !== undefined
+  );
+  if (SENSITIVE_CONFIG_KEYS.has(key) && hasWorkspaceValue && vscode.workspace && vscode.workspace.isTrusted === false) {
+    const safe = inspected.globalValue !== undefined ? inspected.globalValue : inspected.defaultValue;
+    log(`Config sensivel ignorada em workspace nao confiavel: ${EXT}.${key}`);
+    return safe !== undefined ? safe : fallback;
+  }
+  const value = config.get(key);
+  return value !== undefined ? value : fallback;
+}
+function bypassEnabled() { return !!trustedConfigValue('usarBypass', false); }
+function devinPath() { return String(trustedConfigValue('caminhoDevin', 'devin') || 'devin'); }
 function defaultCwd() { return workspaceRoot() || os.homedir(); }
 
 function realPathIfExists(filePath) {
@@ -355,16 +378,16 @@ function terminalShell() {
   return process.env.SHELL || undefined;
 }
 function baseArgs() {
-  const out = [...(cfg().get('argumentosPadrao') || []).map(String).filter(Boolean)];
+  const out = [...(trustedConfigValue('argumentosPadrao', []) || []).map(String).filter(Boolean)];
   const modelFlag = String(cfg().get('argumentoModelo') || '').trim();
   const selectedModel = modelForCli();
   if (modelFlag && selectedModel && selectedModel !== 'auto') out.push(modelFlag, selectedModel);
   const selectedEffort = currentEffort();
   const effortFlag = effortFlagForCli();
   if (effortFlag && selectedEffort && selectedEffort !== 'auto') out.push(effortFlag, selectedEffort);
-  if (cfg().get('usarBypass', false)) {
-    const bypassFlag = String(cfg().get('argumentoBypass') || '--permission-mode').trim();
-    const bypassValue = String(cfg().get('valorBypass') || 'dangerous').trim();
+  if (trustedConfigValue('usarBypass', false)) {
+    const bypassFlag = String(trustedConfigValue('argumentoBypass', '--permission-mode') || '--permission-mode').trim();
+    const bypassValue = String(trustedConfigValue('valorBypass', 'dangerous') || 'dangerous').trim();
     if (bypassFlag && bypassValue) out.push(bypassFlag, bypassValue);
   }
   return out;
@@ -553,7 +576,8 @@ function runIntegratedViaBash(text, firstError, options) {
 }
 
 async function setConfig(key, value) {
-  await cfg().update(key, value, vscode.ConfigurationTarget.Workspace);
+  const target = SENSITIVE_CONFIG_KEYS.has(key) ? vscode.ConfigurationTarget.Global : vscode.ConfigurationTarget.Workspace;
+  await cfg().update(key, value, target);
   invalidateMetaCache();
   updateStatusBar();
   if (provider) provider.refreshMeta();
@@ -1076,7 +1100,21 @@ function loadHistory() {
   try { return extContext && extContext.globalState.get(HISTORY_KEY) || []; } catch (_) { return []; }
 }
 async function saveHistory(sessions) {
-  try { if (extContext) await extContext.globalState.update(HISTORY_KEY, sessions.slice(0, MAX_HISTORY)); } catch (_) {}
+  try { if (extContext) await extContext.globalState.update(HISTORY_KEY, sanitizeHistoryForStorage(sessions).slice(0, MAX_HISTORY)); } catch (_) {}
+}
+function shouldStoreFullPromptHistory() {
+  return !!cfg().get('armazenarPromptCompletoHistorico', false);
+}
+function sanitizeHistoryForStorage(sessions) {
+  if (shouldStoreFullPromptHistory()) return Array.isArray(sessions) ? sessions : [];
+  return (Array.isArray(sessions) ? sessions : []).map(session => ({
+    ...session,
+    messages: (Array.isArray(session && session.messages) ? session.messages : []).map(message => {
+      const copy = { ...message };
+      if (copy.fullText && copy.fullText !== copy.text) copy.fullText = '[redigido: prompt completo nao persistido]';
+      return copy;
+    })
+  }));
 }
 function shouldApplyFirstInstallRightSidebar(context) {
   return false;
@@ -2726,5 +2764,5 @@ function deactivate() {
 module.exports = {
   activate,
   deactivate,
-  _internal: { baseArgs, fullPrompt, runIntegrated, modelsForUi, parseModelsFromText, effortsForUi, parseEffortSpecFromText, scanAgents, scanSkills, scanTools, skillNameFromMarkdownFile, importSkillMarkdownFile, importAgentMarkdownFile, importToolMarkdownFile, loadHistory, saveHistory, sanitizeModel, sanitizeEffort, sanitizePromptText, isSafeModelId, isSafeEffortId, cancelIntegratedRun, automaticEditorContext, resolveWorkspacePathSafe, registerRunState, unregisterRunState, activeRunIds, createNonce, validateWebviewMessage, expandSlashCommand, exportSessionMarkdown, uiLanguage, tr }
+  _internal: { baseArgs, fullPrompt, runIntegrated, modelsForUi, parseModelsFromText, effortsForUi, parseEffortSpecFromText, scanAgents, scanSkills, scanTools, skillNameFromMarkdownFile, importSkillMarkdownFile, importAgentMarkdownFile, importToolMarkdownFile, loadHistory, saveHistory, sanitizeHistoryForStorage, trustedConfigValue, sanitizeModel, sanitizeEffort, sanitizePromptText, isSafeModelId, isSafeEffortId, cancelIntegratedRun, automaticEditorContext, resolveWorkspacePathSafe, registerRunState, unregisterRunState, activeRunIds, createNonce, validateWebviewMessage, expandSlashCommand, exportSessionMarkdown, uiLanguage, tr }
 };

@@ -27,6 +27,7 @@ const mockConfigValues = {
   usarBypass: false,
   argumentoBypass: '--permission-mode',
   valorBypass: 'dangerous',
+  armazenarPromptCompletoHistorico: false,
   cacheModelosMs: 0,           // desabilita cache nos testes
   timeoutChatMs: 300000,
   timeoutDescobertaModelosMs: 100,
@@ -63,11 +64,19 @@ const mockVscode = {
     language: 'pt-br',
   },
   workspace: {
+    isTrusted: true,
     getConfiguration: (_ext) => ({
       get: (key, def) => {
         const v = mockConfigValues[key];
         return v !== undefined ? v : def;
       },
+      inspect: (key) => ({
+        key,
+        defaultValue: mockConfigValues[key],
+        globalValue: mockConfigValues[key],
+        workspaceValue: undefined,
+        workspaceFolderValue: undefined,
+      }),
       update: async (key, value, target) => { mockConfigUpdates.push({ section: _ext, key, value, target }); },
     }),
     workspaceFolders: null,
@@ -169,6 +178,8 @@ const {
   validateWebviewMessage,
   expandSlashCommand,
   exportSessionMarkdown,
+  sanitizeHistoryForStorage,
+  trustedConfigValue,
   uiLanguage,
   tr,
 } = ext._internal;
@@ -805,7 +816,7 @@ test('publish workflow publica o mesmo VSIX no Open VSX', () => {
   const workflow = fs.readFileSync(path.join(__dirname, '..', '..', '.github', 'workflows', 'publish.yml'), 'utf8');
   assert.ok(workflow.includes('Publish to Open VSX Registry'), 'workflow deve ter etapa do Open VSX');
   assert.ok(workflow.includes('OVSIX_PAT'), 'workflow deve usar a secret OVSIX_PAT');
-  assert.ok(workflow.includes('npx --yes ovsx publish'), 'workflow deve chamar ovsx publish');
+  assert.ok(workflow.includes('npm exec -- ovsx publish'), 'workflow deve chamar ovsx do lockfile');
   assert.ok(workflow.includes('--packagePath "$VSIX_FILE"'), 'workflow deve publicar o VSIX ja validado');
 });
 
@@ -904,6 +915,52 @@ test('activate nao tenta mover a Primary Sidebar para a direita', () => {
 test('idioma do VS Code define prefixo padrao', () => {
   assert.strictEqual(uiLanguage(), 'pt');
   assert.ok(tr('defaultPromptPrefix').includes('português brasileiro'));
+});
+
+// ── Testes: privacidade e workspace trust ───────────────────────────────────
+console.log('\n── privacidade e workspace trust ──');
+
+test('sanitizeHistoryForStorage remove fullText quando persistencia completa esta desabilitada', () => {
+  mockConfigValues.armazenarPromptCompletoHistorico = false;
+  const stored = sanitizeHistoryForStorage([{
+    id: 's1',
+    messages: [{ role: 'user', text: 'texto visivel', fullText: 'texto visivel\n\ncontexto sensivel' }],
+  }]);
+  assert.strictEqual(stored[0].messages[0].text, 'texto visivel');
+  assert.strictEqual(stored[0].messages[0].fullText, '[redigido: prompt completo nao persistido]');
+});
+
+test('sanitizeHistoryForStorage preserva fullText quando opt-in esta habilitado', () => {
+  mockConfigValues.armazenarPromptCompletoHistorico = true;
+  const stored = sanitizeHistoryForStorage([{
+    id: 's1',
+    messages: [{ role: 'user', text: 'texto visivel', fullText: 'prompt completo' }],
+  }]);
+  assert.strictEqual(stored[0].messages[0].fullText, 'prompt completo');
+  mockConfigValues.armazenarPromptCompletoHistorico = false;
+});
+
+test('trustedConfigValue ignora configuracao sensivel de workspace nao confiavel', () => {
+  const originalTrusted = mockVscode.workspace.isTrusted;
+  const originalGetConfiguration = mockVscode.workspace.getConfiguration;
+  mockVscode.workspace.isTrusted = false;
+  mockVscode.workspace.getConfiguration = (_ext) => ({
+    get: (key, def) => key === 'caminhoDevin' ? 'evil-devin' : (mockConfigValues[key] ?? def),
+    inspect: (key) => ({
+      key,
+      defaultValue: key === 'caminhoDevin' ? 'devin' : mockConfigValues[key],
+      globalValue: key === 'caminhoDevin' ? 'devin' : mockConfigValues[key],
+      workspaceValue: key === 'caminhoDevin' ? 'evil-devin' : undefined,
+      workspaceFolderValue: undefined,
+    }),
+    update: async () => {},
+  });
+  try {
+    assert.strictEqual(trustedConfigValue('caminhoDevin', 'devin'), 'devin');
+  } finally {
+    mockVscode.workspace.isTrusted = originalTrusted;
+    mockVscode.workspace.getConfiguration = originalGetConfiguration;
+  }
 });
 
 // ── Teste: activate smoke ─────────────────────────────────────────────────────
