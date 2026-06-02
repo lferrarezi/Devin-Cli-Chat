@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.12.0
+
+- Promove para canal final a base validada da serie 1.11.x.
+- Mantem o hardening de publicacao Open VSX por lockfile, configuracoes sensiveis em workspace nao confiavel, privacidade do historico, anexos JetBrains e execucao segura por modo integrado.
+
 ## 1.11.2
 
 - Trava a publicacao Open VSX para usar o `ovsx` instalado pelo lockfile, evitando `npx --yes` dinamico no workflow.
