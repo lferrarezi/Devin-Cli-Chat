@@ -2,7 +2,7 @@
 	"name": "devin-cli-chat-vscode",
 	"displayName": "Devin-Cli Chat for VS Code",
 	"description": "Tela propria de chat para Devin CLI no VS Code, em portugues brasileiro, com contexto compacto, aliases reais do CLI e anexos resilientes.",
-	"version": "1.12.0",
+	"version": "1.13.0",
 	"publisher": "lferrarezi",
 	"author": {
 		"name": "Luiz Alberto Abarca Ferrarezi"

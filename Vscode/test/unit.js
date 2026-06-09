@@ -603,6 +603,8 @@ test('script da webview tem sugestoes de slash command e arquivo com @', () => {
   assert.ok(script.includes('slashItems'), 'deve conter lista de slash commands');
   assert.ok(script.includes('searchWorkspaceFiles'), 'deve buscar arquivos do workspace para @');
   assert.ok(script.includes('workspaceFileSuggestions'), 'deve renderizar sugestoes de arquivos');
+  assert.ok(script.includes('moveSuggestion'), 'deve navegar sugestoes por teclado');
+  assert.ok(script.includes('acceptSuggestion'), 'deve aceitar sugestoes com teclado');
 });
 
 test('script da webview usa modelos dinamicos e menu de Effort', () => {
@@ -619,6 +621,13 @@ test('script da webview tem checkbox de Bypass', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'extension.ts'), 'utf8');
   assert.ok(src.includes('bypassToggle'), 'deve conter checkbox de Bypass');
   assert.ok(src.includes("post({ type: 'setBypass'"), 'deve enviar setBypass ao backend');
+});
+
+test('script da webview tem painel de diagnostico', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'extension.ts'), 'utf8');
+  assert.ok(src.includes('diagnosticsPanel'), 'deve conter painel de diagnostico');
+  assert.ok(src.includes('renderDiagnostics'), 'deve renderizar diagnostico');
+  assert.ok(src.includes("post({ type: 'getDiagnostics'"), 'deve pedir diagnostico ao backend');
 });
 
 // ── Testes: automaticEditorContext ────────────────────────────────────────────
@@ -874,6 +883,10 @@ test('validateWebviewMessage aceita setBypass', () => {
 
 test('validateWebviewMessage aceita busca de arquivos do workspace', () => {
   assert.deepStrictEqual(validateWebviewMessage({ type: 'searchWorkspaceFiles', query: 'src/ext' }), { type: 'searchWorkspaceFiles', query: 'src/ext' });
+});
+
+test('validateWebviewMessage aceita getDiagnostics', () => {
+  assert.deepStrictEqual(validateWebviewMessage({ type: 'getDiagnostics' }), { type: 'getDiagnostics' });
 });
 
 // ── Testes: slash commands e export ──────────────────────────────────────────

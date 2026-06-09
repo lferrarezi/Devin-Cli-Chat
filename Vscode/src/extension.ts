@@ -80,6 +80,7 @@ const I18N = {
     newChat: 'Nova conversa',
     refreshModels: 'Atualizar modelos',
     verifyCli: 'Verificar Devin CLI',
+    diagnostics: 'Diagnostico',
     welcomeTitle: 'Como posso ajudar neste workspace?',
     welcomeText: 'Selecione modelo, agente, skills, tools e Bypass antes de enviar. As ultimas conversas ficam disponiveis para continuar.',
     recent: 'Conversas recentes',
@@ -111,6 +112,7 @@ const I18N = {
     newChat: 'New chat',
     refreshModels: 'Refresh models',
     verifyCli: 'Verify Devin CLI',
+    diagnostics: 'Diagnostics',
     welcomeTitle: 'How can I help in this workspace?',
     welcomeText: 'Select model, agent, skills, tools, and Bypass before sending. Recent chats remain available to continue.',
     recent: 'Recent chats',
@@ -183,7 +185,7 @@ function isSafeOpaqueId(value) {
 function validateWebviewMessage(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const type = safeString(raw.type, 40);
-  const simple = new Set(['ready', 'cancelRun', 'verifyCli', 'requestSelection', 'attachMenu', 'attachFiles', 'pickWorkspaceFiles', 'manualModel', 'refreshModels', 'review', 'selection', 'insertSelection', 'newChat', 'getHistory', 'clearHistory', 'importAgentFile', 'importSkillFile', 'importToolFile']);
+  const simple = new Set(['ready', 'cancelRun', 'verifyCli', 'getDiagnostics', 'requestSelection', 'attachMenu', 'attachFiles', 'pickWorkspaceFiles', 'manualModel', 'refreshModels', 'review', 'selection', 'insertSelection', 'newChat', 'getHistory', 'clearHistory', 'importAgentFile', 'importSkillFile', 'importToolFile']);
   if (simple.has(type)) return { type };
   if (type === 'clientError') return { type, text: safeString(raw.text, 2000) || '' };
   if (type === 'send') {
@@ -263,6 +265,66 @@ function exportSessionMarkdown(session) {
     lines.push('');
   }
   return lines.join('\n').trim() + '\n';
+}
+function execFileText(file, args, options) {
+  return new Promise(resolve => {
+    cp.execFile(file, args || [], {
+      cwd: defaultCwd(),
+      windowsHide: true,
+      timeout: options && options.timeout || 5000,
+      maxBuffer: 256 * 1024
+    }, (err, stdout, stderr) => {
+      resolve({
+        ok: !err,
+        error: err && err.message ? err.message : '',
+        text: String(stdout || stderr || '').trim()
+      });
+    });
+  });
+}
+async function buildDiagnostics() {
+  const root = workspaceRoot();
+  const devin = devinPath();
+  const version = await execFileText(devin, ['--version'], { timeout: 5000 });
+  let models = [];
+  let efforts = [];
+  let agents = [];
+  let skills = [];
+  let tools = [];
+  let history = [];
+  try { models = modelsForUi(); } catch (_) {}
+  try { efforts = effortsForUi(); } catch (_) {}
+  try { agents = scanAgents(); } catch (_) {}
+  try { skills = scanSkills(); } catch (_) {}
+  try { tools = scanTools(); } catch (_) {}
+  try { history = loadHistory(); } catch (_) {}
+  return {
+    generatedAt: Date.now(),
+    extensionVersion: extContext && extContext.extension && extContext.extension.packageJSON && extContext.extension.packageJSON.version || '',
+    vscodeVersion: vscode.version || '',
+    platform: process.platform + ' ' + process.arch,
+    workspace: workspaceName(),
+    workspaceRoot: root || '',
+    workspaceTrusted: vscode.workspace && vscode.workspace.isTrusted !== false,
+    devinPath: devin,
+    devinOk: version.ok,
+    devinVersion: version.ok ? version.text : '',
+    devinError: version.ok ? '' : version.error,
+    model: configuredModel(),
+    effort: currentEffort(),
+    effortFlag: effortFlagForCli() || '',
+    agent: currentAgent(),
+    modelsCount: models.length,
+    effortsCount: efforts.length,
+    agentsCount: agents.length,
+    skillsCount: skills.length,
+    selectedSkillsCount: selectedSkills().length,
+    toolsCount: tools.length,
+    selectedToolsCount: selectedTools().length,
+    bypass: bypassEnabled(),
+    historyCount: Array.isArray(history) ? history.length : 0,
+    fullPromptHistory: shouldStoreFullPromptHistory()
+  };
 }
 function shellQuote(value) {
   return `'${String(value).replace(/'/g, `'\\''`)}'`;
@@ -1189,6 +1251,7 @@ class ChatViewProvider {
           this.post({ type: 'action', ok, text: ok ? 'Cancelamento solicitado.' : 'Nenhuma execucao integrada ativa para cancelar.' });
           return;
         }
+        if (type === 'getDiagnostics') { await this.showDiagnostics(); return; }
         if (type === 'verifyCli') { this.verifyCli(); return; }
         if (type === 'requestSelection') { this.pushCurrentSelection(true); return; }
         if (type === 'attachMenu') { await this.chooseAttachSource(); return; }
@@ -1334,6 +1397,12 @@ class ChatViewProvider {
     const text = 'Conversa exportada em Markdown para a area de transferencia.';
     this.post({ type: 'action', ok: true, text });
     vscode.window.showInformationMessage(text);
+  }
+
+  async showDiagnostics() {
+    const diag = await buildDiagnostics();
+    this.post({ type: 'diagnostics', diagnostics: diag });
+    this.post({ type: 'action', ok: true, text: 'Diagnostico atualizado.' });
   }
 
   verifyCli() {
@@ -1785,6 +1854,7 @@ class ChatViewProvider {
       mode: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5h12M2 8h8M2 10.5h10"/></svg>',
       sparkle: '<svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M8 2l1.2 3.4L12.5 6.5 9.2 7.6 8 11l-1.2-3.4L3.5 6.5 6.8 5.4z"/></svg>',
       wrench: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.2a3.2 3.2 0 0 0-3.7 4.1L2.6 10.8a1.7 1.7 0 0 0 2.4 2.4l4.5-4.5a3.2 3.2 0 0 0 4.1-3.7l-2.2 2.2-2.1-.5-.5-2.1z"/></svg>',
+      info: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.6M8 4.7h.01"/></svg>',
       caret: '<svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor"><path d="M5 3l6 5-6 5z"/></svg>'
     };
     const L = I18N[uiLanguage()] || I18N.en;
@@ -1878,7 +1948,9 @@ textarea{width:100%;min-height:62px;max-height:200px;resize:none;background:tran
 .attachChip{display:inline-flex;align-items:center;gap:5px;background:var(--bg);border:1px dashed var(--border);border-radius:8px;padding:3px 7px;font-size:11px;color:var(--fg);max-width:240px;cursor:pointer}
 .attachChip:hover{border-style:solid;border-color:var(--focus);background:var(--hover)}
 .attachChip.attached{border-style:solid;background:var(--active);color:var(--active-fg)}
-.attachChip .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
+.attachChip .text{display:inline-flex;align-items:baseline;gap:5px;min-width:0}
+.attachChip .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
+.attachChip .meta{font-size:10px;opacity:.78;white-space:nowrap}
 .attachChip .rm{border:0;background:transparent;color:inherit;cursor:pointer;display:grid;place-items:center;padding:0;width:14px;height:14px;border-radius:3px}
 .attachChip .rm:hover{background:rgba(127,127,127,.25)}
 .attachChip svg{flex:0 0 auto;opacity:.85}
@@ -1899,6 +1971,16 @@ textarea{width:100%;min-height:62px;max-height:200px;resize:none;background:tran
 .histItem .actions{display:flex;gap:4px;justify-content:flex-end;margin-top:4px}
 .histItem .actions button{border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer;font-size:10px;border-radius:4px;padding:2px 6px}
 .histItem .actions button:hover{color:var(--fg);background:var(--hover)}
+.diagGrid{display:grid;grid-template-columns:1fr;gap:0;padding:4px 0}
+.diagRow{display:grid;grid-template-columns:minmax(92px,42%) 1fr;gap:8px;padding:6px 10px;border-bottom:1px solid var(--border);font-size:11px}
+.diagRow:last-child{border-bottom:0}
+.diagKey{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.diagVal{color:var(--fg);overflow-wrap:anywhere}
+.diagVal.ok{color:var(--vscode-testing-iconPassed, #3fb950)}
+.diagVal.bad{color:var(--vscode-testing-iconFailed, #f85149)}
+.diagActions{display:flex;gap:6px;padding:8px 10px;border-top:1px solid var(--border)}
+.diagActions button{border:1px solid var(--border);background:transparent;color:var(--fg);cursor:pointer;font-size:11px;border-radius:5px;padding:4px 8px}
+.diagActions button:hover{background:var(--hover)}
 .menu{position:absolute;background:var(--bg);border:1px solid var(--border);border-radius:8px;box-shadow:0 6px 22px rgba(0,0,0,.4);z-index:40;min-width:200px;max-height:55vh;overflow:auto;padding:4px 0;font-size:12px}
 .menu .item{display:flex;align-items:center;gap:6px;padding:5px 12px;cursor:pointer;justify-content:space-between;white-space:nowrap}
 .menu .item:hover,.menu .item.activeHover{background:var(--hover)}
@@ -1929,9 +2011,10 @@ body.narrow .modelLockBadge.show span{display:none}
   <button type="button" class="iconBtn" data-action="toggleHistory" title="${htmlEscape(L.history)}">${ICONS.history}</button>
   <button type="button" class="iconBtn" data-action="newChat" title="${htmlEscape(L.newChat)}">${ICONS.plus}</button>
   <button type="button" class="iconBtn" data-action="refreshModels" title="${htmlEscape(L.refreshModels)}">${ICONS.refresh}</button>
-  <button type="button" class="iconBtn" data-action="verifyCli" title="${htmlEscape(L.verifyCli)}">i</button>
+  <button type="button" class="iconBtn" data-action="toggleDiagnostics" title="${htmlEscape(L.diagnostics)}">${ICONS.info}</button>
 </header>
 <div id="historyPanel" class="panel"><header>${htmlEscape(L.history)} <div class="barSpacer"></div><button data-action="clearHistory">${htmlEscape(L.clear)}</button></header><div id="historyList"></div></div>
+<div id="diagnosticsPanel" class="panel"><header>${htmlEscape(L.diagnostics)} <div class="barSpacer"></div><button data-action="verifyCli">${htmlEscape(L.verifyCli)}</button></header><div id="diagnosticsBody"></div><div class="diagActions"><button type="button" data-action="getDiagnostics">Atualizar</button></div></div>
 
 <main class="thread" id="thread">
   <section class="welcome" id="welcome">
@@ -2082,6 +2165,18 @@ function attachmentReference(item){
   if(item.type === 'file') return '📎 ' + (item.label || item.base || 'arquivo');
   return '📎 Contexto: ' + (item.label || 'selecao');
 }
+function attachmentMeta(item){
+  if(!item) return '';
+  if(item.type === 'folder') return (item.count || (item.files || []).length || 0) + ' arquivos' + (item.truncated ? ' +' : '');
+  if(item.type === 'file'){
+    if(item.tooBig) return 'grande';
+    var lines = item.lines ? item.lines + ' linhas' : '';
+    var bytes = item.text ? fmtSize(new Blob([item.text]).size) : '';
+    return [lines, bytes].filter(Boolean).join(' · ');
+  }
+  if(item.content) return item.content.split('\\n').length + ' linhas';
+  return 'selecao';
+}
 function attachmentFullBlock(item){
   if(!item) return '';
   var fence = String.fromCharCode(96,96,96);
@@ -2105,8 +2200,12 @@ function renderContextChips(){
     var chip = document.createElement('span'); chip.className = 'attachChip attached';
     var icn = sel.type === 'folder' ? ICONS.folder : (sel.type === 'file' ? ICONS.file : ICONS.paperclip);
     var icoChip = document.createElement('span'); icoChip.innerHTML = icn;
+    var txtChip = document.createElement('span'); txtChip.className = 'text';
     var lblChip = document.createElement('span'); lblChip.className = 'lbl'; lblChip.title = sel.file||''; lblChip.textContent = sel.label||'';
-    chip.appendChild(icoChip); chip.appendChild(lblChip);
+    var metaChip = document.createElement('span'); metaChip.className = 'meta'; metaChip.textContent = attachmentMeta(sel);
+    txtChip.appendChild(lblChip); if(metaChip.textContent) txtChip.appendChild(metaChip);
+    chip.title = (sel.file || sel.label || '') + (metaChip.textContent ? '\\n' + metaChip.textContent : '');
+    chip.appendChild(icoChip); chip.appendChild(txtChip);
     var rm = document.createElement('button'); rm.className = 'rm'; rm.type = 'button'; rm.title = 'Remover'; rm.innerHTML = ICONS.close;
     rm.addEventListener('click', function(e){ e.stopPropagation(); attachedItems.splice(idx, 1); renderContextChips(); updateTokens(); });
     chip.appendChild(rm);
@@ -2200,6 +2299,36 @@ function renderHistory(sessions){
     div.addEventListener('dblclick', function(){ post({ type: 'loadSession', id: s.id }); byId('historyPanel').classList.remove('open'); });
     list.appendChild(div);
   });
+}
+
+function renderDiagnostics(diag){
+  var body = byId('diagnosticsBody'); if(!body) return;
+  body.innerHTML = '';
+  if(!diag){ var empty = document.createElement('div'); empty.className = 'skillItem empty'; empty.textContent = 'Diagnostico indisponivel.'; body.appendChild(empty); return; }
+  var grid = document.createElement('div'); grid.className = 'diagGrid';
+  function row(key, value, cls){
+    var r = document.createElement('div'); r.className = 'diagRow';
+    var k = document.createElement('div'); k.className = 'diagKey'; k.textContent = key;
+    var v = document.createElement('div'); v.className = 'diagVal' + (cls ? ' ' + cls : ''); v.textContent = value == null || value === '' ? '-' : String(value);
+    r.appendChild(k); r.appendChild(v); grid.appendChild(r);
+  }
+  row('Devin CLI', diag.devinOk ? 'OK' : 'Falha', diag.devinOk ? 'ok' : 'bad');
+  row('Versao CLI', diag.devinOk ? diag.devinVersion : diag.devinError, diag.devinOk ? '' : 'bad');
+  row('Caminho Devin', diag.devinPath);
+  row('VS Code', diag.vscodeVersion);
+  row('Extensao', diag.extensionVersion);
+  row('Plataforma', diag.platform);
+  row('Workspace', diag.workspace);
+  row('Confiavel', diag.workspaceTrusted ? 'sim' : 'nao', diag.workspaceTrusted ? 'ok' : 'bad');
+  row('Modelo', diag.model);
+  row('Effort', diag.effort + (diag.effortFlag ? ' (' + diag.effortFlag + ')' : ''));
+  row('Agente', diag.agent);
+  row('Catalogos', diag.modelsCount + ' modelos | ' + diag.agentsCount + ' agentes | ' + diag.skillsCount + ' skills | ' + diag.toolsCount + ' tools');
+  row('Selecionados', diag.selectedSkillsCount + ' skills | ' + diag.selectedToolsCount + ' tools');
+  row('Bypass', diag.bypass ? 'habilitado' : 'desabilitado');
+  row('Historico', diag.historyCount + ' sessoes');
+  row('Prompt completo', diag.fullPromptHistory ? 'persistido' : 'redigido');
+  body.appendChild(grid);
 }
 
 function renderSkills(){
@@ -2387,6 +2516,8 @@ var browserPath = '';
 var browserMenuEl = null;
 var suggestMenuEl = null;
 var suggestTrigger = null;
+var suggestItems = [];
+var suggestIndex = 0;
 var slashItems = [
   { label: '/review', desc: 'Revisar git diff atual' },
   { label: '/tests ', desc: 'Planejar/implementar testes para um tema' },
@@ -2398,7 +2529,7 @@ var slashItems = [
 ];
 function closeSuggestions(){
   if(suggestMenuEl && suggestMenuEl.parentNode) suggestMenuEl.parentNode.removeChild(suggestMenuEl);
-  suggestMenuEl = null; suggestTrigger = null;
+  suggestMenuEl = null; suggestTrigger = null; suggestItems = []; suggestIndex = 0;
 }
 function promptTrigger(){
   var el = byId('prompt'); if(!el) return null;
@@ -2420,26 +2551,54 @@ function renderSuggestions(items, trigger){
   closeSuggestions();
   if(!items || !items.length) return;
   suggestTrigger = trigger;
+  suggestItems = items.slice(0, 12);
+  suggestIndex = 0;
   var menu = document.createElement('div'); menu.className = 'suggestMenu';
-  items.slice(0, 12).forEach(function(it){
+  function applyActive(){
+    Array.prototype.slice.call(menu.querySelectorAll('.suggestItem')).forEach(function(row, idx){ row.classList.toggle('active', idx === suggestIndex); });
+  }
+  function pickSuggestion(it){
+    var el = byId('prompt'); if(!el || !suggestTrigger || !it) return;
+    if(suggestTrigger.type === 'slash') replacePromptRange(suggestTrigger.start, el.selectionStart || 0, it.label);
+    else {
+      replacePromptRange(suggestTrigger.start, el.selectionStart || 0, '@' + it.path + ' ');
+      post({ type: 'attachWorkspacePath', path: it.path });
+    }
+    closeSuggestions();
+  }
+  suggestItems.forEach(function(it, idx){
     var row = document.createElement('div'); row.className = 'suggestItem';
     var title = document.createElement('div'); title.className = 'title'; title.textContent = it.label;
     var desc = document.createElement('div'); desc.className = 'desc'; desc.textContent = it.desc || it.path || '';
     row.appendChild(title); row.appendChild(desc);
+    row.addEventListener('mouseenter', function(){ suggestIndex = idx; applyActive(); });
     row.addEventListener('mousedown', function(ev){
       ev.preventDefault(); ev.stopPropagation();
-      var el = byId('prompt'); if(!el || !suggestTrigger) return;
-      if(suggestTrigger.type === 'slash') replacePromptRange(suggestTrigger.start, el.selectionStart || 0, it.label);
-      else {
-        replacePromptRange(suggestTrigger.start, el.selectionStart || 0, '@' + it.path + ' ');
-        post({ type: 'attachWorkspacePath', path: it.path });
-      }
-      closeSuggestions();
+      pickSuggestion(it);
     });
     menu.appendChild(row);
   });
   document.body.appendChild(menu);
   suggestMenuEl = menu;
+  applyActive();
+}
+function moveSuggestion(delta){
+  if(!suggestMenuEl || !suggestItems.length) return false;
+  suggestIndex = (suggestIndex + delta + suggestItems.length) % suggestItems.length;
+  Array.prototype.slice.call(suggestMenuEl.querySelectorAll('.suggestItem')).forEach(function(row, idx){ row.classList.toggle('active', idx === suggestIndex); });
+  return true;
+}
+function acceptSuggestion(){
+  if(!suggestMenuEl || !suggestItems.length) return false;
+  var item = suggestItems[suggestIndex] || suggestItems[0];
+  var el = byId('prompt'); if(!el || !suggestTrigger || !item) return false;
+  if(suggestTrigger.type === 'slash') replacePromptRange(suggestTrigger.start, el.selectionStart || 0, item.label);
+  else {
+    replacePromptRange(suggestTrigger.start, el.selectionStart || 0, '@' + item.path + ' ');
+    post({ type: 'attachWorkspacePath', path: item.path });
+  }
+  closeSuggestions();
+  return true;
 }
 function updateSuggestions(){
   var trig = promptTrigger();
@@ -2552,7 +2711,9 @@ function action(name, element){
   if(name === 'review'){ setBusy(true); return post({ type: 'review' }); }
   if(name === 'selection'){ setBusy(true); return post({ type: 'selection' }); }
   if(name === 'starter') return sendPrompt(element.getAttribute('data-prompt') || '');
-  if(name === 'toggleHistory'){ if(togglePanel('historyPanel')) post({ type: 'getHistory' }); return; }
+  if(name === 'toggleHistory'){ if(togglePanel('historyPanel', 'diagnosticsPanel')) post({ type: 'getHistory' }); return; }
+  if(name === 'toggleDiagnostics'){ if(togglePanel('diagnosticsPanel', 'historyPanel')) post({ type: 'getDiagnostics' }); return; }
+  if(name === 'getDiagnostics') return post({ type: 'getDiagnostics' });
   if(name === 'openSkillsMenu') return openSkillsMenu();
   if(name === 'openToolsMenu') return openToolsMenu();
   if(name === 'clearHistory'){ post({ type: 'clearHistory' }); return; }
@@ -2574,7 +2735,15 @@ document.addEventListener('click', function(e){
 
 var pe = byId('prompt');
 if(pe){
-  pe.addEventListener('keydown', function(ev){ if(ev.key === 'Enter' && !ev.shiftKey){ ev.preventDefault(); sendPrompt(getPrompt()); } });
+  pe.addEventListener('keydown', function(ev){
+    if(suggestMenuEl){
+      if(ev.key === 'ArrowDown'){ ev.preventDefault(); moveSuggestion(1); return; }
+      if(ev.key === 'ArrowUp'){ ev.preventDefault(); moveSuggestion(-1); return; }
+      if(ev.key === 'Tab' || (ev.key === 'Enter' && !ev.shiftKey)){ if(acceptSuggestion()){ ev.preventDefault(); return; } }
+      if(ev.key === 'Escape'){ ev.preventDefault(); closeSuggestions(); return; }
+    }
+    if(ev.key === 'Enter' && !ev.shiftKey){ ev.preventDefault(); sendPrompt(getPrompt()); }
+  });
   pe.addEventListener('input', function(){ updateTokens(); updateSuggestions(); });
 }
 var bt = byId('bypassToggle');
@@ -2649,6 +2818,7 @@ window.addEventListener('message', function(ev){
   if(m.type === 'insertPrompt') appendPrompt(m.text || '');
   if(m.type === 'history') renderHistory(m.sessions || []);
   if(m.type === 'openHistory'){ renderHistory(m.sessions || []); var hp = byId('historyPanel'); if(hp) hp.classList.add('open'); }
+  if(m.type === 'diagnostics') renderDiagnostics(m.diagnostics || null);
   if(m.type === 'clearThread') clearMessages();
   if(m.type === 'selectionAvailable'){ pendingSelection = m.selection || null; renderContextChips(); updateTokens(); }
   if(m.type === 'attachItems'){

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.13.0
+
+- Adiciona painel de diagnostico no chat com estado do Devin CLI, workspace trust, versoes, modelo, Effort, catalogos, Bypass e historico.
+- Melhora o autocomplete de slash commands e arquivos com `@`, incluindo navegacao por teclado, Enter/Tab para aceitar e Escape para fechar.
+- Melhora chips de anexos com metadados de linhas, tamanho, quantidade de arquivos e indicacao de truncagem.
+- Refina o historico no painel lateral mantendo acoes de carregar, exportar, excluir e limpar com estados vazios mais claros.
+
 ## 1.12.0
 
 - Promove para canal final a base validada da serie 1.11.x.
