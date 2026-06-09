@@ -64,6 +64,7 @@ code --install-extension devin-cli-chat-1.11.0.vsix --force
 ## Funcionalidades
 
 - **Chat integrado**: executa `devin -p` e exibe a resposta no painel, sem sair do VS Code.
+- **Integração com o seletor de agentes**: o Devin CLI aparece como opção no seletor "Abrir em Agentes" do VSCodium / VS Code ao lado do GitHub Copilot CLI e do Claude, via `vscode.lm.registerLanguageModelChatProvider`.
 - **Contexto automático do editor**: inclui automaticamente a seleção ativa ou o arquivo aberto no prompt enviado ao CLI.
 - **Modelos**: `auto`, `sonnet`, `opus`, `swe`, `gpt`, `codex`, `adaptive`.
 - **Agentes e skills**: scan automático de `.devin/agents` e `.devin/skills` (workspace e global).
@@ -71,6 +72,17 @@ code --install-extension devin-cli-chat-1.11.0.vsix --force
 - **Histórico de sessões**: salvar, carregar, excluir e limpar.
 - **Cancelamento**: botão **×** no compositor durante execuções longas.
 - **Diagnóstico**: botão **i** no cabeçalho verifica o Devin CLI sem sair do painel.
+
+---
+
+## Seletor de agentes (VSCodium / VS Code)
+
+A partir da v1.13.1, a extensão registra o Devin CLI como Language Model Provider do VS Code.  
+Isso faz o **Devin CLI** aparecer no seletor **"Abrir em Agentes"** ao lado do GitHub Copilot CLI e do Claude.
+
+O modelo exibido no seletor (ex.: `Devin CLI (sonnet)`) reflete o modelo atualmente configurado em `devinCliChat.modeloAtual`. Alterar o modelo no painel do Devin atualiza o seletor automaticamente.
+
+> **Requer VS Code / VSCodium ≥ 1.113.** Em versões anteriores, o seletor não aparece, mas o painel de chat da extensão continua funcionando normalmente.
 
 ---
 

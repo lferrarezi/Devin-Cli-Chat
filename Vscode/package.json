@@ -2,7 +2,8 @@
 	"name": "devin-cli-chat-vscode",
 	"displayName": "Devin-Cli Chat for VS Code",
 	"description": "Tela propria de chat para Devin CLI no VS Code, em portugues brasileiro, com contexto compacto, aliases reais do CLI e anexos resilientes.",
-	"version": "1.13.0",
+	"version": "1.13.1",
+	"preview": true,
 	"publisher": "lferrarezi",
 	"author": {
 		"name": "Luiz Alberto Abarca Ferrarezi"
@@ -20,7 +21,7 @@
 		"validate:webview": "node scripts/validate-webview.js",
 		"validate:vsix": "node scripts/validate-vsix.js",
 		"release:check": "npm run compile && npm run bundle && node -c out/extension.js && npm run validate:webview && npm run test",
-		"package": "vsce package",
+		"package": "vsce package --pre-release",
 		"bundle": "esbuild src/extension.ts --bundle --outfile=out/extension.js --external:vscode --format=cjs --platform=node --minify"
 	},
 	"devDependencies": {

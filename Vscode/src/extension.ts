@@ -2840,6 +2840,83 @@ post({ type: 'ready' });
   }
 }
 
+// ---- Language Model Provider (aparece no seletor "Abrir em Agentes" do VSCodium) ----
+
+function extractTextFromLmMessages(messages) {
+  return messages.map(msg => {
+    const role = msg.role === vscode.LanguageModelChatMessageRole && msg.role === 1 ? 'User' : (msg.role === 2 ? 'Assistant' : 'User');
+    const text = (msg.content || [])
+      .filter(part => part && typeof part.value === 'string')
+      .map(part => part.value)
+      .join('');
+    return text ? `${role}: ${text}` : '';
+  }).filter(Boolean).join('\n\n');
+}
+
+function registerDevinLmProvider(context) {
+  if (!vscode.lm || typeof vscode.lm.registerLanguageModelChatProvider !== 'function') {
+    log('vscode.lm.registerLanguageModelChatProvider indisponivel — LM provider nao registrado (VS Code < 1.113).');
+    return;
+  }
+
+  const lmChangeEmitter = new vscode.EventEmitter();
+  context.subscriptions.push(lmChangeEmitter);
+
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(ev => {
+    if (ev.affectsConfiguration(EXT)) lmChangeEmitter.fire();
+  }));
+
+  const devinLmProvider = {
+    onDidChangeLanguageModelChatInformation: lmChangeEmitter.event,
+
+    provideLanguageModelChatInformation(options, token) {
+      const selectedModel = modelForCli();
+      const modelLabel = selectedModel && selectedModel !== 'auto' ? selectedModel : 'auto';
+      return [{
+        id: 'devin-cli',
+        name: modelLabel !== 'auto' ? `Devin CLI (${modelLabel})` : 'Devin CLI',
+        family: 'devin-cli',
+        version: '1',
+        maxInputTokens: 200000,
+        maxOutputTokens: 100000,
+        capabilities: { toolCalling: false, imageInput: false }
+      }];
+    },
+
+    provideLanguageModelChatResponse(model, messages, options, progress, token) {
+      return new Promise((resolve, reject) => {
+        if (token.isCancellationRequested) { resolve(); return; }
+
+        const sessionId = `lm-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        const cancelDisposable = token.onCancellationRequested(() => cancelIntegratedRun(sessionId));
+
+        const text = extractTextFromLmMessages(messages);
+        log(`LM provider: enviando prompt (${text.length} chars) via Devin CLI`);
+
+        runIntegrated(text, { sessionId }).then(result => {
+          cancelDisposable.dispose();
+          if (token.isCancellationRequested) { resolve(); return; }
+          try { progress.report(new vscode.LanguageModelTextPart(result)); } catch (_) {}
+          resolve();
+        }).catch(err => {
+          cancelDisposable.dispose();
+          reject(err);
+        });
+      });
+    },
+
+    provideTokenCount(model, text, token) {
+      const str = typeof text === 'string'
+        ? text
+        : (text && Array.isArray(text.content) ? text.content.filter(p => p && typeof p.value === 'string').map(p => p.value).join('') : String(text || ''));
+      return Promise.resolve(Math.ceil(str.length / 4));
+    }
+  };
+
+  context.subscriptions.push(vscode.lm.registerLanguageModelChatProvider('devin', devinLmProvider));
+  log('LM provider "devin" registrado — Devin CLI disponivel no seletor de agentes do VSCodium.');
+}
+
 async function activate(context) {
   extContext = context;
   outputChannel = vscode.window.createOutputChannel('Devin Cli Chat');
@@ -2924,6 +3001,7 @@ async function activate(context) {
       if (provider) provider.refreshMeta();
     }
   }));
+  registerDevinLmProvider(context);
   updateStatusBar();
 }
 

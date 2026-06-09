@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.13.1 (pre-release)
+
+- Registra o Devin CLI como Language Model Provider no VS Code / VSCodium via `vscode.lm.registerLanguageModelChatProvider`, fazendo-o aparecer no seletor "Abrir em Agentes" ao lado do GitHub Copilot CLI e do Claude.
+- O modelo exibido no seletor reflete o modelo atualmente configurado na extensão (`devinCliChat.modeloAtual`); ao trocar o modelo no painel do Devin, o seletor de agentes atualiza automaticamente.
+- Cancelamento via token de cancelamento do VS Code propaga corretamente para o processo filho do Devin CLI.
+
 ## 1.13.0
 
 - Adiciona painel de diagnostico no chat com estado do Devin CLI, workspace trust, versoes, modelo, Effort, catalogos, Bypass e historico.
