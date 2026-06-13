@@ -28,7 +28,7 @@
 		"@types/node": "^18.19.130",
 		"@types/vscode": "^1.115.0",
 		"@vscode/vsce": "^3.9.1",
-		"esbuild": "^0.28.0",
+		"esbuild": "^0.28.1",
 		"ovsx": "^1.0.0",
 		"typescript": "^5.4.0"
 	},
